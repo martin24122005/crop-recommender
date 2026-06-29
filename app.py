@@ -1,40 +1,54 @@
-import gradio as gr
-import pickle
+from flask import Flask, request, jsonify
+import joblib
 import pandas as pd
 
-# Load saved models
-with open('xgb_model.pkl', 'rb') as f:
-    xgb = pickle.load(f)
-with open('scaler.pkl', 'rb') as f:
-    scaler = pickle.load(f)
-with open('label_encoder.pkl', 'rb') as f:
-    le = pickle.load(f)
+app = Flask(__name__)
 
-def predict_crop(n, p, k, temp, humidity, ph, rainfall):
-    if temp > 60 or ph > 14 or ph < 0:
-        return "⚠️ Invalid values! Please check your inputs."
+# 1. Load all three saved components
+model = joblib.load('xgb_model.pkl')
+scaler = joblib.load('scaler.pkl')
+le = joblib.load('label_encoder.pkl')
+
+@app.route('/')
+def home():
+    return "Crop Recommender API is running!"
+
+@app.route('/predict', methods=['POST'])
+def predict():
+    try:
+        # Get the JSON data sent from the frontend/user
+        data = request.get_json()
+        
+        # 2. Extract features in the exact order your Colab script expects
+        features = [
+            data['N'], 
+            data['P'], 
+            data['K'], 
+            data['temperature'], 
+            data['humidity'], 
+            data['ph'], 
+            data['rainfall']
+        ]
+        
+        # 3. Put it into a Pandas DataFrame with the exact column names (just like Cell 7)
+        user_data = pd.DataFrame(
+            [features], 
+            columns=['N', 'P', 'K', 'temperature', 'humidity', 'ph', 'rainfall']
+        )
+        
+        # 4. Scale the data using the saved scaler
+        scaled_data = scaler.transform(user_data)
+        
+        # 5. Predict the crop using the XGBoost model
+        pred = model.predict(scaled_data)
+        
+        # 6. Decode the prediction back to the string crop name
+        final_crop = le.inverse_transform(pred)[0]
+        
+        return jsonify({'recommended_crop': str(final_crop).upper()})
     
-    user_data = pd.DataFrame([[n, p, k, temp, humidity, ph, rainfall]],
-                             columns=['N', 'P', 'K', 'temperature', 'humidity', 'ph', 'rainfall'])
-    scaled = scaler.transform(user_data)
-    pred = xgb.predict(scaled)
-    crop = le.inverse_transform(pred)[0]
-    return f"🌱 Recommended Crop: {crop.upper()}"
+    except Exception as e:
+        return jsonify({'error': str(e)})
 
-app = gr.Interface(
-    fn=predict_crop,
-    inputs=[
-        gr.Number(label="Nitrogen (0–140)"),
-        gr.Number(label="Phosphorous (0–140)"),
-        gr.Number(label="Potassium (0–140)"),
-        gr.Number(label="Temperature °C (5–50)"),
-        gr.Number(label="Humidity % (10–100)"),
-        gr.Number(label="pH Level (3.5–9.5)"),
-        gr.Number(label="Rainfall mm (10–300)"),
-    ],
-    outputs=gr.Text(label="Prediction"),
-    title="🌾 Crop Recommendation System",
-    description="Enter your soil and climate data to get the best crop recommendation."
-)
-
-app.launch() 
+if __name__ == '__main__':
+    app.run(debug=True)
