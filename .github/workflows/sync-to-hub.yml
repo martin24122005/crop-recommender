@@ -17,5 +17,5 @@ jobs:
         uses: huggingface/hub-sync@v0.1.0
         with:
           github_repo_id: ${{ github.repository }}
-          huggingface_repo_id: your-hf-username/your-space-name
+          huggingface_repo_id: martin2412/crop-recommender-system
           hf_token: ${{ secrets.HF_TOKEN }}
